@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Toggle Left-Side Navigation</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/js/all.min.js" crossorigin="anonymous"></script>
+    <?!= include('css') ?>
+</head>
+<body onload="fetchData()">
+  <?!= include('navigation') ?>
+
+  <div class="content" id="content">
+      <h1>Welcome!</h1>
+  </div>
+
+  <script>
+    function toggleNav() {
+      const nav = document.getElementById("myNav");
+      const content = document.getElementById("content");
+      const menuIcon = document.getElementById("menuIcon");
+      nav.classList.toggle("show");
+      content.classList.toggle("shifted");
+      menuIcon.textContent = nav.classList.contains("show") ? "✖" : "☰";
+    }
+       
+    function loadPage(event, page) {
+      event.preventDefault();
+       // Hide the navigation when a link is clicked
+      const nav = document.getElementById("myNav");
+      const content = document.getElementById("content");
+      const menuIcon = document.getElementById("menuIcon");
+      nav.classList.remove("show"); // Hide navigation
+      content.classList.remove("shifted"); // Reset content position
+      menuIcon.textContent = "☰"; // Reset icon
+       if (page === "index") {
+        document.getElementById("content").innerHTML = `
+          <h1>Welcome!</h1>
+          </div>
+        `;
+        fetchData(); // Reload the table
+      } else {
+        google.script.run.withSuccessHandler(function(content) {
+          document.getElementById("content").innerHTML = content;
+        }).getPageContent(page);
+      }
+    }
+
+    function fetchData() {
+      google.script.run.withSuccessHandler(displayData).getPricingData();
+    }
+
+    function displayData(data) {
+      var table = document.getElementById('dataTable');
+      table.innerHTML = '';
+          
+      if (data.length <= 1) { // Only header or empty data
+          table.innerHTML = '<tr><td colspan="26" style="text-align: center;">No Price Update this time</td></tr>';
+          return;
+      }
+          
+      data.forEach((row, rowIndex) => {
+        var tr = document.createElement('tr');
+          row.forEach(cell => {
+          var td = document.createElement(rowIndex === 0 ? 'th' : 'td');
+          td.textContent = cell;
+          tr.appendChild(td);
+        });
+        table.appendChild(tr);
+        });
+      }
+  </script>
+</body>
+</html>
