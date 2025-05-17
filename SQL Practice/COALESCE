@@ -1,0 +1,9 @@
+SELECT
+  Variant_SKU,
+  Variant_Price,
+  Variant_Compare_At_Price,
+  CASE
+    WHEN Variant_Compare_At_Price IS NULL THEN 'No Promo'
+    ELSE 'Promo'
+  END `Promo or no Promo`
+FROM `product_data.shopify_data`
