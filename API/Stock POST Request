@@ -1,0 +1,35 @@
+function postToStockAPI() {
+  var token = getAuthToken();
+  if (!token) {
+    Logger.log("No token retrieved. Stopping.");
+    return;
+  }
+
+  var url = "https://api.dropshipzone.com.au/stock";
+
+  var payload = {
+    "start_time": "2025-5-20 05:11:44",
+    "end_time": "2025-5-28 05:11:44",
+    "page_no": 1,
+    "limit": 60,
+    "skus": "MATTRESS-0908-QUEEN,MATTRESS-0908-DOUBLE"
+  };
+
+  var options = {
+    method: "post",
+    contentType: "application/json",
+    headers: {
+      Authorization: "jwt " + token
+    },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  };
+
+  try {
+    var response = UrlFetchApp.fetch(url, options);
+    var resultText = response.getContentText();
+    Logger.log(resultText);
+  } catch (e) {
+    Logger.log("Stock API Error: " + e.toString());
+  }
+}
