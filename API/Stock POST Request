@@ -31,8 +31,9 @@ function postToStockAPI() {
 
   var url = "https://api.dropshipzone.com.au/stock";
 
-  var startDate = new Date("2025-01-01T00:00:00");
-  var endDate = new Date("2025-05-28T23:59:59");
+  var endDate = new Date(); // today
+  var startDate = new Date(endDate); 
+  startDate.setMonth(startDate.getMonth() - 3); // 3 months before today
   var maxDaysPerRequest = 10;
 
   var allItems = [];
@@ -95,8 +96,6 @@ function postToStockAPI() {
         Logger.log("Stock API Error: " + e.toString());
         break; // stop paginating this chunk on error
       }
-      
-
     } while (pageNo <= totalPages);
 
     allItems = removeDuplicates(allItems);
@@ -105,37 +104,70 @@ function postToStockAPI() {
     currentStart.setDate(currentEnd.getDate() + 1);
   }
 
-  // Write combined results to sheet
+  // --- Append logic starts here ---
+
   var sheetName = "Inventory API connection";
   var sheet = ss.getSheetByName(sheetName);
   if (!sheet) {
     sheet = ss.insertSheet(sheetName);
+  }
+
+  // Get existing data (excluding header)
+  var lastRow = sheet.getLastRow();
+  var existingData = [];
+  var headers = [];
+
+  if (lastRow > 0) {
+    headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   } else {
-    sheet.clear();
+    // If sheet is empty, create headers from new data
+    if (allItems.length === 0) {
+      sheet.getRange(1, 1).setValue("No results found.");
+      return;
+    }
+    headers = Object.keys(allItems[0]);
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
   }
 
-  if (allItems.length === 0) {
-    sheet.getRange(1, 1).setValue("No results found.");
-    return;
+  if (lastRow > 1) {
+    existingData = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
   }
 
-  var headers = Object.keys(allItems[0]);
+  // Convert existing data rows to objects
+  var existingItems = existingData.map(row => {
+    let obj = {};
+    headers.forEach((header, i) => {
+      obj[header] = row[i];
+    });
+    return obj;
+  });
+
+  // Combine existing and new data
+  var combinedItems = existingItems.concat(allItems);
+
+  // Remove duplicates based on SKU and created_at
+  combinedItems = removeDuplicates(combinedItems);
+
+  // Clear sheet but keep header row
+  sheet.clearContents();
   sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
 
-  var rows = allItems.map(obj => headers.map(header => obj[header]));
+  // Write combined unique items
+  var rows = combinedItems.map(obj => headers.map(header => obj[header]));
   sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
 
-  Logger.log("All data written to sheet, total records: " + allItems.length);
+  Logger.log("All data written to sheet, total records: " + combinedItems.length);
 }
 
+// Helper function to remove duplicates based on sku + created_at
 function removeDuplicates(items) {
-  const seen = new Set();
+  var seen = {};
   return items.filter(item => {
-    const key = item.sku + '|' + item.created_at;
-    if (seen.has(key)) {
+    var key = item.sku + '|' + item.created_at;
+    if (seen[key]) {
       return false;
     } else {
-      seen.add(key);
+      seen[key] = true;
       return true;
     }
   });
