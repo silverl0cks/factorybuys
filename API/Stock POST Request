@@ -5,63 +5,138 @@ function postToStockAPI() {
     return;
   }
 
+  var ss = SpreadsheetApp.openById("14I-QaP36nMzZG4Hd_ae4brXLgzErA3VmdKt5LNKWynM");
+
+  // 1. Read SKUs from SKU List sheet
+  var skuSheet = ss.getSheetByName("SKU List");
+  if (!skuSheet) {
+    Logger.log("SKU List sheet not found.");
+    return;
+  }
+
+  var skuRange = skuSheet.getRange("A2:A" + skuSheet.getLastRow());
+  var skuValues = skuRange.getValues();
+
+  var skus = skuValues
+    .flat()
+    .map(sku => sku.toString().trim())
+    .filter(sku => sku.length > 0);
+
+  if (skus.length === 0) {
+    Logger.log("No SKUs found in SKU List sheet.");
+    return;
+  }
+
+  var skusString = skus.join(","); // comma-separated string
+
   var url = "https://api.dropshipzone.com.au/stock";
 
-  var payload = {
-    "start_time": "2025-5-20 05:11:44",
-    "end_time": "2025-5-28 05:11:44",
-    "page_no": 1,
-    "limit": 60,
-    "skus": "MATTRESS-0908-QUEEN,MATTRESS-0908-DOUBLE"
+  var startDate = new Date("2025-01-01T00:00:00");
+  var endDate = new Date("2025-05-28T23:59:59");
+  var maxDaysPerRequest = 10;
+
+  var allItems = [];
+
+  var formatDate = (d) => {
+    return Utilities.formatDate(d, Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss");
   };
 
-  var options = {
-    method: "post",
-    contentType: "application/json",
-    headers: {
-      Authorization: "jwt " + token
-    },
-    payload: JSON.stringify(payload),
-    muteHttpExceptions: true
-  };
+  // Loop through date chunks
+  for (var currentStart = new Date(startDate); currentStart <= endDate;) {
+    var currentEnd = new Date(currentStart);
+    currentEnd.setDate(currentEnd.getDate() + maxDaysPerRequest - 1);
+    if (currentEnd > endDate) {
+      currentEnd = new Date(endDate);
+    }
 
-  try {
-    var response = UrlFetchApp.fetch(url, options);
-    var resultText = response.getContentText();
-    Logger.log(resultText);
+    Logger.log("Fetching data from " + formatDate(currentStart) + " to " + formatDate(currentEnd));
 
-    var result = JSON.parse(resultText);
-    
-    // === Write to Sheet ===
-    var sheetName = "Inventory API connection";
-    var sheet;
-    try {
-      var ss = SpreadsheetApp.openById("14I-QaP36nMzZG4Hd_ae4brXLgzErA3VmdKt5LNKWynM");
-      sheet = ss.getSheetByName(sheetName);
-      if (!sheet) {
-        sheet = ss.insertSheet(sheetName);
-      } else {
-        sheet.clear();
+    var pageNo = 1;
+    var limit = 60;
+    var totalPages = 1;
+
+    // Pagination loop for current date chunk
+    do {
+      var payload = {
+        "start_time": formatDate(currentStart),
+        "end_time": formatDate(currentEnd),
+        "page_no": pageNo,
+        "limit": limit,
+        "skus": skusString
+      };
+
+      var options = {
+        method: "post",
+        contentType: "application/json",
+        headers: {
+          Authorization: "jwt " + token
+        },
+        payload: JSON.stringify(payload),
+        muteHttpExceptions: true
+      };
+
+      try {
+        var response = UrlFetchApp.fetch(url, options);
+        var resultText = response.getContentText();
+        Logger.log("Page " + pageNo + " response: " + resultText);
+
+        var result = JSON.parse(resultText);
+
+        var items = result.result || [];
+        allItems = allItems.concat(items);
+
+        var total = result.total || 0;
+        totalPages = Math.ceil(total / limit);
+
+        Logger.log("Fetched page " + pageNo + " of " + totalPages + " for date chunk " + formatDate(currentStart) + " to " + formatDate(currentEnd));
+
+        pageNo++;
+      } catch (e) {
+        Logger.log("Stock API Error: " + e.toString());
+        break; // stop paginating this chunk on error
       }
-    } catch (e) {
-      Logger.log("Failed to open sheet: " + e.toString());
-      return;
-    }
+      
 
-    // Example assumes response includes a 'data' array
-    var items = result.result || [];
-    if (items.length === 0) {
-      sheet.getRange(1, 1).setValue("No results found.");
-      return;
-    }
+    } while (pageNo <= totalPages);
 
-    var headers = Object.keys(items[0]);
-    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    allItems = removeDuplicates(allItems);
 
-    var rows = items.map(obj => headers.map(header => obj[header]));
-    sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
-
-  } catch (e) {
-    Logger.log("Stock API Error: " + e.toString());
+    // Move to next date chunk
+    currentStart.setDate(currentEnd.getDate() + 1);
   }
+
+  // Write combined results to sheet
+  var sheetName = "Inventory API connection";
+  var sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+  } else {
+    sheet.clear();
+  }
+
+  if (allItems.length === 0) {
+    sheet.getRange(1, 1).setValue("No results found.");
+    return;
+  }
+
+  var headers = Object.keys(allItems[0]);
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+
+  var rows = allItems.map(obj => headers.map(header => obj[header]));
+  sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+
+  Logger.log("All data written to sheet, total records: " + allItems.length);
+}
+
+function removeDuplicates(items) {
+  const seen = new Set();
+  return items.filter(item => {
+    const key = item.sku + '|' + item.created_at;
+    if (seen.has(key)) {
+      return false;
+    } else {
+      seen.add(key);
+      return true;
+    }
+  });
 }
