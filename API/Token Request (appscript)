@@ -1,0 +1,28 @@
+function getAuthToken() {
+  var url = 'https://api.dropshipzone.com.au/auth'
+
+  var payload = {
+    email: "info@factorybuys.com.au",
+    password: "eboh42g13u8C"
+  }
+
+  var options = {
+    method: "post",
+    contentType: "application/json",
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  };
+
+  try {
+    var response = UrlFetchApp.fetch(url, options);
+    var result = JSON.parse(response.getContentText());
+
+    // Example: if token is in result.token
+    var authToken = result.token;
+    
+    return authToken;
+  } catch (e) {
+    Logger.log("Error: " + e.toString());
+    return null;
+  }
+}
