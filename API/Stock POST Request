@@ -1,4 +1,4 @@
-function postToStockAPI() {
+function dszInventoryAPI() {
   var token = getAuthToken();
   if (!token) {
     Logger.log("No token retrieved. Stopping.");
@@ -6,8 +6,6 @@ function postToStockAPI() {
   }
 
   var ss = SpreadsheetApp.openById("14I-QaP36nMzZG4Hd_ae4brXLgzErA3VmdKt5LNKWynM");
-
-  // 1. Read SKUs from SKU List sheet
   var skuSheet = ss.getSheetByName("SKU List");
   if (!skuSheet) {
     Logger.log("SKU List sheet not found.");
@@ -27,22 +25,33 @@ function postToStockAPI() {
     return;
   }
 
-  var skusString = skus.join(","); // comma-separated string
+  var currentIndex = parseInt(PropertiesService.getScriptProperties().getProperty("currentIndex") || "0", 10);
+  var batchSize = 300; // Adjust batch size if needed
+  var endIndex = Math.min(currentIndex + batchSize, skus.length);
+  var skusBatch = skus.slice(currentIndex, endIndex);
 
+  if (skusBatch.length === 0) {
+    Logger.log("Completed processing all SKUs, restarting the cycle.");
+    PropertiesService.getScriptProperties().setProperty("currentIndex", "0");
+    return;
+  }
+
+  Logger.log("Processing SKUs from index " + currentIndex + " to " + (endIndex - 1) + " out of " + skus.length);
+
+  var skusString = skusBatch.join(",");
   var url = "https://api.dropshipzone.com.au/stock";
 
-  var endDate = new Date(); // today
-  var startDate = new Date(endDate); 
-  startDate.setMonth(startDate.getMonth() - 3); // 3 months before today
+  var endDate = new Date();
+  var startDate = new Date(endDate);
+  startDate.setDate(startDate.getDate() - 7);
   var maxDaysPerRequest = 10;
 
   var allItems = [];
-
+  
   var formatDate = (d) => {
     return Utilities.formatDate(d, Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss");
   };
 
-  // Loop through date chunks
   for (var currentStart = new Date(startDate); currentStart <= endDate;) {
     var currentEnd = new Date(currentStart);
     currentEnd.setDate(currentEnd.getDate() + maxDaysPerRequest - 1);
@@ -56,7 +65,6 @@ function postToStockAPI() {
     var limit = 60;
     var totalPages = 1;
 
-    // Pagination loop for current date chunk
     do {
       var payload = {
         "start_time": formatDate(currentStart),
@@ -94,17 +102,14 @@ function postToStockAPI() {
         pageNo++;
       } catch (e) {
         Logger.log("Stock API Error: " + e.toString());
-        break; // stop paginating this chunk on error
+        break;
       }
     } while (pageNo <= totalPages);
 
     allItems = removeDuplicates(allItems);
 
-    // Move to next date chunk
     currentStart.setDate(currentEnd.getDate() + 1);
   }
-
-  // --- Append logic starts here ---
 
   var sheetName = "Inventory API connection";
   var sheet = ss.getSheetByName(sheetName);
@@ -112,7 +117,6 @@ function postToStockAPI() {
     sheet = ss.insertSheet(sheetName);
   }
 
-  // Get existing data (excluding header)
   var lastRow = sheet.getLastRow();
   var existingData = [];
   var headers = [];
@@ -120,7 +124,6 @@ function postToStockAPI() {
   if (lastRow > 0) {
     headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   } else {
-    // If sheet is empty, create headers from new data
     if (allItems.length === 0) {
       sheet.getRange(1, 1).setValue("No results found.");
       return;
@@ -133,7 +136,6 @@ function postToStockAPI() {
     existingData = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
   }
 
-  // Convert existing data rows to objects
   var existingItems = existingData.map(row => {
     let obj = {};
     headers.forEach((header, i) => {
@@ -142,24 +144,29 @@ function postToStockAPI() {
     return obj;
   });
 
-  // Combine existing and new data
   var combinedItems = existingItems.concat(allItems);
 
-  // Remove duplicates based on SKU and created_at
   combinedItems = removeDuplicates(combinedItems);
 
-  // Clear sheet but keep header row
   sheet.clearContents();
   sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
 
-  // Write combined unique items
   var rows = combinedItems.map(obj => headers.map(header => obj[header]));
   sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
 
-  Logger.log("All data written to sheet, total records: " + combinedItems.length);
+  var newlyAddedCount = combinedItems.length - existingItems.length;
+  Logger.log("Newly added records: " + newlyAddedCount);
+
+  // Update currentIndex
+  if (endIndex < skus.length) {
+    PropertiesService.getScriptProperties().setProperty("currentIndex", endIndex.toString());
+  } else {
+    Logger.log("Completed processing all SKUs.");
+    PropertiesService.getScriptProperties().deleteProperty("currentIndex");
+  }
 }
 
-// Helper function to remove duplicates based on sku + created_at
+// Helper function to remove duplicates based on sku & created_at
 function removeDuplicates(items) {
   var seen = {};
   return items.filter(item => {
