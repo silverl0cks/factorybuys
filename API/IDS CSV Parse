@@ -1,0 +1,63 @@
+function fetchAndDisplayCSV() {
+  var url = "https://urldefense.proofpoint.com/v2/url?u=https-3A__idropship.us19.list-2Dmanage.com_track_click-3Fu-3Dfad5f5e7fb2b38683758e005c-26id-3D01a5b2deb3-26e-3Dacb3f23585&d=DwMFaQ&c=euGZstcaTDllvimEN8b7jXrwqOf-v5A_CdpgnVfiiMM&r=hivivrCDWT13K88N3jPNKCgOCfwvSk5KGsKrJeOeMRQ&m=fWwtx6e7m73xZa7tYQGBk-AGFhqMCKfMnT_tGD5UeTjoEh8M098McN-byX6taGHK&s=4QH1_rT4-kxYonstqj5UgS9g588gJn8ZOmq1owgLY34&e=";
+  var response = UrlFetchApp.fetch(url);
+  var csvContent = response.getContentText(); 
+
+  var data = Utilities.parseCsv(csvContent);
+  
+  if (data.length === 0) {
+    Logger.log("No data found.");
+    return;
+  }
+
+  var spreadsheetId = "14I-QaP36nMzZG4Hd_ae4brXLgzErA3VmdKt5LNKWynM";
+  var ss = SpreadsheetApp.openById(spreadsheetId);
+  var sheet = ss.getSheetByName("iDropship");
+  var skuSheet = ss.getSheetByName("SKU List");
+  
+  if (!sheet || !skuSheet) {
+    Logger.log("Sheet not found.");
+    return;
+  }
+
+  // Get SKUs from the "SKU List" sheet
+  var skuValues = skuSheet.getRange("A2:A" + skuSheet.getLastRow()).getValues();
+  var skusToDisplay = skuValues.flat().map(s => s.toString().trim()).filter(s => s.length > 0);
+
+  var headers = data[0];
+  var priceIndex = headers.indexOf("PRICE");
+  if (priceIndex !== -1) {
+    headers.splice(priceIndex, 1);
+  }
+  headers.push("created_at");
+
+  var now = new Date();
+  var isoString = now.toISOString();
+  
+  var existingData = sheet.getDataRange().getValues();
+  var existingRecordSet = new Set(existingData.slice(1).map(row => `${row[0]}|${row[1]}`));
+
+  var newData = [];
+  
+  for (var i = 1; i < data.length; i++) {
+    var row = data[i];
+    if (priceIndex !== -1) {
+      row.splice(priceIndex, 1);
+    }
+    
+    if (skusToDisplay.includes(row[0])) {
+      var recordKey = `${row[0]}|${row[1]}`;
+      if (!existingRecordSet.has(recordKey)) {
+        row.push(isoString);
+        newData.push(row);
+      }
+    }
+  }
+
+  if (newData.length > 0) {
+    sheet.getRange(sheet.getLastRow() + 1, 1, newData.length, newData[0].length).setValues(newData);
+    Logger.log(`${newData.length} new records appended to iDropship sheet.`);
+  } else {
+    Logger.log("No new records to append.");
+  }
+}
