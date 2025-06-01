@@ -1,0 +1,8 @@
+INSERT INTO `factory-buys-data.fb_data.supplier_inventory` (
+SELECT 
+  string_field_0 AS sku,
+  CAST(string_field_1 AS INT64) AS new_qty,
+  PARSE_TIMESTAMP('%Y-%m-%dT%H:%M:%E*S%Ez', string_field_2) AS created_at
+FROM `factory-buys-data.fb_data.copy`
+WHERE string_field_0 != 'sku'
+)
