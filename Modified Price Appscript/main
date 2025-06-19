@@ -1,0 +1,44 @@
+function getfbdata() {
+
+  // Load Tables
+  var fb_data = getDataFromSheet("18q4welpt8apPp-pPH-AbFbDYKP6BIvcAT6VRHdRLVcQ", "shopify_data", "A4:N");
+  var dsz_price = getDataFromSheet("1K9HDRSjP9j6QTh-1_kHpYdjPOW9I7HZx3E2QdPzZo3g", "dsz_price_history", "A2:D");
+  var dsz_promo = getDataFromSheet("1K9HDRSjP9j6QTh-1_kHpYdjPOW9I7HZx3E2QdPzZo3g", "dsz_promo_history", "A2:C");
+  var dsz_sf = getDataFromSheet("1K9HDRSjP9j6QTh-1_kHpYdjPOW9I7HZx3E2QdPzZo3g", "dsz_shipping_history", "A2:R");
+
+  // Get Price Dates
+  var newPriceDate = getPricingDates("1LWGykaITEMUkHA5dx1pfCjQKxiU0WxhO0MDsaEdAp-Y", "Data", "B1");
+  var oldPriceDate = getPricingDates("1LWGykaITEMUkHA5dx1pfCjQKxiU0WxhO0MDsaEdAp-Y", "Data", "B2");
+
+  // Clean Tables
+  dsz_old_price = getPrice(dsz_price, oldPriceDate, 3);
+  dsz_new_price = getPrice(dsz_price, newPriceDate, 3);
+  dsz_old_promo = getPromo(dsz_promo, oldPriceDate, 2);
+  dsz_new_promo = getPromo(dsz_promo, newPriceDate, 2);
+  dsz_old_sf = getPrice(dsz_sf, oldPriceDate, 17);
+  dsz_new_sf = getPrice(dsz_sf, newPriceDate, 17);
+
+  var joinedData
+  joinedData = joinTables(fb_data, dsz_old_price, 1, 0);
+  joinedData = joinTables(joinedData, dsz_old_promo, 1, 0);
+  joinedData = joinTables(joinedData, dsz_new_price, 1, 0);
+  joinedData = joinTables(joinedData, dsz_new_promo, 1, 0);
+  joinedData = joinTables(joinedData, dsz_old_sf, 1, 0);
+  joinedData = joinTables(joinedData, dsz_new_sf, 1, 0);
+
+  // FILTER SUPPLIER
+  var data_filtered = filterData(joinedData, ['DSZ']);
+
+  // Keep only specific columns
+  var columnsToKeep = [1, 2, 3, 11, 14, 17, 19, 22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56];
+  var data_final = data_filtered.map(function(row) {
+    return columnsToKeep.map(function(colIndex) {
+      return row[colIndex];
+    });
+  });
+  
+  // Call the function to write to the target sheet
+  writeToSheet("1LWGykaITEMUkHA5dx1pfCjQKxiU0WxhO0MDsaEdAp-Y", "Data", data_final);
+
+  return data_final;
+}
