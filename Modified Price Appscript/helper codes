@@ -1,0 +1,112 @@
+function getDataFromSheet(spreadsheetId, sheetName, rangeNotation) {
+  var spreadsheet = SpreadsheetApp.openById(spreadsheetId);
+  var sheet = spreadsheet.getSheetByName(sheetName);
+  var lastRow = sheet.getLastRow();
+  var range = sheet.getRange(rangeNotation + lastRow);
+  return range.getValues();
+}
+
+function getPricingDates(spreadsheetId, sheetName, rangeNotation) {
+  var spreadsheet = SpreadsheetApp.openById(spreadsheetId);
+  var sheet = spreadsheet.getSheetByName(sheetName);
+  var range = sheet.getRange(rangeNotation);
+  return range.getValues();
+}
+
+function filterData(data, keywords) {
+  return data.filter(function(row) {
+    var value = row[2] ? row[2].toString() : '';
+    return keywords.some(function(keyword) {
+      return value.includes(keyword);
+    });
+  });
+}
+
+function writeToSheet(spreadsheetId, sheetName, data) {
+  var targetSpreadsheet = SpreadsheetApp.openById(spreadsheetId);
+  var targetSheet = targetSpreadsheet.getSheetByName(sheetName);
+
+  // Clear existing data from the 5th row onward
+  var startRow = 5;
+  var numRows = targetSheet.getLastRow() - startRow + 1;
+  if (numRows > 0) {
+    targetSheet.getRange(startRow, 1, numRows, targetSheet.getLastColumn()).clear();
+  }
+
+  // Write the filtered and trimmed data to the target sheet if there's data to write
+  if (data.length > 0) {
+    targetSheet.getRange(startRow, 1, data.length, data[0].length).setValues(data);
+  }
+}
+
+function getPrice(data, pricedate, column) {
+  var newDate = new Date(pricedate);
+
+  var sortedData = data.sort(function(a, b) {
+    var dateA = new Date(a[column]);
+    var dateB = new Date(b[column]);
+
+    return dateB - dateA;
+  });
+
+  var filteredData = sortedData.filter(function(row) {
+    var rowDate = new Date(row[column]);
+    return rowDate.getTime() <= newDate.getTime();
+  });
+
+  var seen = new Set();
+  var uniqueData = [];
+
+  for (var i = 0; i < filteredData.length; i++) {
+    var row = filteredData[i];
+    var columnOneValue = row[0];
+
+    if (!seen.has(columnOneValue)) {
+      seen.add(columnOneValue);
+      uniqueData.push(row);
+    }
+  }
+
+  return uniqueData;
+}
+
+function getPromo(data, pricedate, column) {
+  var newDate = new Date(pricedate);
+
+  var sortedData = data.sort(function(a, b) {
+    var dateA = new Date(a[column]);
+    var dateB = new Date(b[column]);
+
+    return dateB - dateA;
+  });
+
+  var filteredData = sortedData.filter(function(row) {
+    var rowDate = new Date(row[column]);
+    return rowDate.getTime() == newDate.getTime();
+  });
+
+  return filteredData;
+}
+
+function joinTables(mainTable, lookupTable, mainKeyIndex, lookupKeyIndex) {
+  var joinedData = [];
+
+  for (var i = 0; i < mainTable.length; i++) {
+    var mainRow = mainTable[i];
+    var key = mainRow[mainKeyIndex];
+
+    // Attempt to find a matching row in lookupTable
+    var matchedRow = lookupTable.find(function(lookupRow) {
+      return lookupRow[lookupKeyIndex] === key;
+    });
+
+    // If a match is found, combine mainRow with matchedRow, otherwise combine mainRow with empty values
+    if (matchedRow) {
+      joinedData.push(mainRow.concat(matchedRow.slice(1)));
+    } else {
+      joinedData.push(mainRow.concat(Array(lookupTable[0].length - 1).fill(null)));
+    }
+  }
+
+  return joinedData;
+}
