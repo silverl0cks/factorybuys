@@ -1,0 +1,484 @@
+/**
+ * Retrieves data from a specific sheet in a Google Spreadsheet.
+ * 
+ * The function can handle single cells, static ranges, or dynamically extend the range to the last row.
+ * If no range is provided, it retrieves all data up to the last row and last column of the sheet.
+ * 
+ * @param {string} spreadsheetId - The ID of the Google Spreadsheet to retrieve data from.
+ * @param {string} sheetName - The name of the sheet/tab within the spreadsheet.
+ * @param {string} [rangeNotation=null] - The range notation to retrieve (e.g., "A1", "A1:B10", "A1:B").
+ *   - If `null` or not provided, the function retrieves all data up to the last row and last column.
+ *   - If a single cell is provided (e.g., "A1"), the function returns the value of that cell.
+ *   - If a range is provided (e.g., "A1:B10"), the function returns the values within that range.
+ * @param {boolean} [extendToLastRow=false] - Whether to dynamically extend the range to the last row of the sheet.
+ *   - If `true`, the range notation (e.g., "A1:B") will be extended to the last row (e.g., "A1:B100").
+ *   - If `false`, the range notation will be used as-is.
+ * @returns {Array.<Array.<*>>|*} - The retrieved data.
+ *   - If the range is a single cell, returns the value directly (e.g., "Hello").
+ *   - If the range is a multi-cell range, returns a 2D array of values (e.g., [["Name", "Age"], ["Alice", 30]]).
+ * @example
+ * // Retrieve a single cell value
+ * const cellValue = getDataFromSheet("SPREADSHEET_ID", "Sheet1", "A1");
+ * 
+ * // Retrieve a static range
+ * const rangeData = getDataFromSheet("SPREADSHEET_ID", "Sheet1", "A1:B10");
+ * 
+ * // Retrieve a dynamic range (extend to last row)
+ * const dynamicData = getDataFromSheet("SPREADSHEET_ID", "Sheet1", "A1:B", true);
+ * 
+ * // Retrieve all data in the sheet
+ * const allData = getDataFromSheet("SPREADSHEET_ID", "Sheet1");
+ */
+function read_data(spreadsheetId, sheetName, rangeNotation = null, extendToLastRow = false) {
+  var spreadsheet = SpreadsheetApp.openById(spreadsheetId);
+  var sheet = spreadsheet.getSheetByName(sheetName);
+  
+  // If no range is provided, get the entire data range up to the last row and last column
+  if (!rangeNotation) {
+    var lastRow = sheet.getLastRow();
+    var lastColumn = sheet.getLastColumn();
+    rangeNotation = `A1:${String.fromCharCode(64 + lastColumn)}${lastRow}`;
+  }
+  // If extendToLastRow is true, append the last row to the rangeNotation
+  else if (extendToLastRow) {
+    var lastRow = sheet.getLastRow();
+    rangeNotation = rangeNotation + lastRow;
+  }
+  
+  // Get the range and return its values
+  var range = sheet.getRange(rangeNotation);
+  var values = range.getValues();
+  
+  // If the range is a single cell, return the value directly (not as an array)
+  if (range.getNumRows() === 1 && range.getNumColumns() === 1) {
+    return values[0][0]; // Return the single value
+  }
+  
+  return values;
+}
+
+/**
+* Filters an array of arrays (tabular data) based on the presence of specified keywords in a specified column.
+* 
+* This function iterates over each row in the provided data and checks if the value in the column specified by index contains any of the given keywords.
+* 
+* If it does, the row is included in the returned array.
+* 
+* @param {Array<Array<any>>} data - The tabular data to be filtered. Each element in the array is expected to be an array representing a row of data.
+* @param {Array<string>} keywords - An array of keywords used to filter the data. A row will be included if the specified column contains any of these keywords.
+* @param {number} index - The zero-based index of the column to filter by. It specifies which column's values should be checked for the keywords. Ensure this is a valid column index for the rows in your data.
+* @returns {Array<Array<any>>} A filtered array of rows where the specified column contains any of the keywords. If no rows match the criteria, an empty array is returned.
+* @throws {TypeError} Will throw an error if data is not an array of arrays, or if index is not a valid integer within the range of columns in the data.
+* @example
+* const data = [
+* ['Alice', 'Engineer', 'Seattle'],
+* ['Bob', 'Designer', 'New York'],
+* ['Charlie', 'Engineer', 'Chicago'],
+* ];
+* const keywords = ['Engineer', 'Designer'];
+* const columnIndex = 1;
+* const filteredData = filterByKeyword(data, keywords, columnIndex);
+* // filteredData will be:
+* // [
+* //   ['Alice', 'Engineer', 'Seattle'],
+* //   ['Bob', 'Designer', 'New York'],
+* //   ['Charlie', 'Engineer', 'Chicago'],
+* // ]
+*/
+
+function filterByKeyword(data, inputKeywords, index) {
+  // Ensure inputKeywords is always treated as an array
+  var keywords = Array.isArray(inputKeywords) ? inputKeywords : [inputKeywords];
+
+  return data.filter(function(row) {
+    // Ensure the index is within the boundaries of the row and convert the value to string
+    var value = row[index] ? row[index].toString() : '';
+    
+    // Check if the value includes any of the provided keywords
+    return keywords.some(function(keyword) {
+      return value.includes(keyword);
+    });
+  });
+}
+
+/**
+ * Filters an array of arrays (tabular data) to remove rows where the specified column index has an empty cell.
+ *
+ * This function iterates over each row in the provided data and checks if the cell
+ * at the specified column index is empty (i.e., null, undefined, or an empty string).
+ * Rows with empty cells in the specified column are removed from the returned array.
+ *
+ * @param {Array<Array<any>>} data - The tabular data to be cleaned.
+ * Each element in the array is assumed to be an array representing a row of data.
+ * @param {number} index - The zero-based index of the column to check for empty cells.
+ * Ensure this is a valid column index for the rows in your data.
+ * @returns {Array<Array<any>>} A filtered array of rows with no empty cells in the specified column.
+ *
+ * @example
+ * const data = [
+ *   ['Alice', 'Engineer', 'Seattle'],
+ *   ['Bob', '', 'New York'],
+ *   ['Charlie', 'Engineer', ''],
+ *   ['David', 'Developer', 'Chicago']
+ * ];
+ *
+ * const columnIndex = 2;
+ * const cleanedData = cleanEmptyCells(data, columnIndex);
+ * // cleanedData will be:
+ * // [
+ * //   ['Alice', 'Engineer', 'Seattle'],
+ * //   ['David', 'Developer', 'Chicago']
+ * // ]
+ */
+function removeEmpty(data, index) {
+  return data.filter(function(row) {
+    // Check if the specified cell is not empty (null, undefined or empty string)
+    var value = row[index];
+    return value !== null && value !== undefined && value.toString().trim() !== '';
+  });
+}
+
+/**
+ * Writes data to a specific sheet in a Google Spreadsheet.
+ * 
+ * The function can write single values or 2D arrays (multi-cell ranges) to the specified starting cell.
+ * If no `startCell` is provided, it defaults to "A1". The function also clears existing data from the
+ * starting cell to the last row and last column of the sheet before writing new data.
+ * 
+ * @param {string} spreadsheetId - The ID of the Google Spreadsheet to write data to.
+ * @param {string} sheetName - The name of the sheet/tab within the spreadsheet.
+ * @param {Array.<Array.<*>>|*} data - The data to write to the sheet.
+ *   - If `data` is a 2D array (e.g., [["Name", "Age"], ["Alice", 30]]), it writes the array to the sheet.
+ *   - If `data` is a single value (e.g., "Hello" or 42), it writes the value to the starting cell.
+ * @param {string} [startCell="A1"] - The starting cell where the data will be written (e.g., "A1", "C10").
+ *   - If not provided, the function defaults to "A1".
+ * @example
+ * // Write a single value to cell A1
+ * to_sheet("SPREADSHEET_ID", "Sheet1", "Hello");
+ * 
+ * // Write a single value to cell C10
+ * to_sheet("SPREADSHEET_ID", "Sheet1", "Hello", "C10");
+ * 
+ * // Write a 2D array starting from cell B2
+ * const data = [
+ *   ["Name", "Age"],
+ *   ["Alice", 30],
+ *   ["Bob", 25]
+ * ];
+ * to_sheet("SPREADSHEET_ID", "Sheet1", data, "B2");
+ * 
+ * // Write a 2D array starting from cell A1 (default)
+ * to_sheet("SPREADSHEET_ID", "Sheet1", data);
+ */
+function to_sheet(spreadsheetId, sheetName, data, startCell = "A1") {
+  var targetSpreadsheet = SpreadsheetApp.openById(spreadsheetId);
+  var targetSheet = targetSpreadsheet.getSheetByName(sheetName);
+
+  // Parse the startCell into row and column indices
+  var startRange = targetSheet.getRange(startCell);
+  var startRow = startRange.getRow();
+  var startColumn = startRange.getColumn();
+
+  // Clear existing data from the startCell onward
+  var lastRow = targetSheet.getLastRow();
+  var lastColumn = targetSheet.getLastColumn();
+  if (lastRow >= startRow && lastColumn >= startColumn) {
+    targetSheet
+      .getRange(startRow, startColumn, lastRow - startRow + 1, lastColumn - startColumn + 1)
+      .clear();
+  }
+
+  // If data is a single value, convert it to a 2D array
+  if (typeof data !== "object" || !Array.isArray(data)) {
+    data = [[data]]; // Convert single value to a 2D array
+  }
+
+  // Write the data to the target sheet if there's data to write
+  if (data.length > 0 && data[0].length > 0) {
+    targetSheet
+      .getRange(startRow, startColumn, data.length, data[0].length)
+      .setValues(data);
+  }
+}
+
+/**
+ * Filters rows from a dataset based on a date comparison in the specified column,
+ * and ensures the resulting rows are unique based on the uniqueKeyColumn.
+ * 
+ * @param {Array.<Array.<*>>} data - The dataset (array of arrays) to filter.
+ * @param {string|Date} date - The date to compare against. Can be a string (e.g., "2023-10-05") or a Date object.
+ * @param {number} column - The index of the column containing the date values to compare.
+ * @param {string} comparisonType - The type of comparison to perform: "=", ">", ">=", "<", or "<=".
+ * @param {number} [uniqueKeyColumn=0] - The index of the column to use for uniqueness (defaults to the first column).
+ * @returns {Array.<Array.<*>>} - The filtered and deduplicated dataset.
+ * @throws {Error} - Throws an error if the `column` index is invalid, the `data` array is not provided, or the `comparisonType` is invalid.
+ * @example
+ * const data = [
+ *   [1, "2023-10-01", "Event A"],
+ *   [2, "2023-10-05", "Event B"],
+ *   [3, "2023-10-10", "Event C"],
+ *   [1, "2023-10-02", "Event A"] // Duplicate ID
+ * ];
+ * const filteredData = getColumnByDateComparison(data, "2023-10-05", 1, "<=");
+ * // Result:
+ * // [
+ * //   [1, "2023-10-01", "Event A"],
+ * //   [2, "2023-10-05", "Event B"]
+ * // ]
+ */
+function filterByDate(data, date, column, comparisonType, uniqueKeyColumn = 0) {
+  // Validate input
+  if (!Array.isArray(data)) {
+    throw new Error("The `data` parameter must be an array.");
+  }
+  if (typeof column !== "number" || column < 0 || column >= data[0]?.length) {
+    throw new Error("The `column` parameter must be a valid index for the data rows.");
+  }
+  if (!["=", ">", ">=", "<", "<="].includes(comparisonType)) {
+    throw new Error('The `comparisonType` parameter must be one of "=", ">", ">=", "<", or "<=".');
+  }
+
+  // Separate the headers from the data
+  const headers = data[0];
+  const dataRows = data.slice(1);
+
+  // Sort from oldest to newest
+  dataRows.sort((a, b) => new Date(b[column]) - new Date(a[column]));
+
+  // Convert the input date to a Date object
+  const targetDate = new Date(date);
+
+  // Filter rows based on the comparison type
+  const filteredData = dataRows.filter((row) => {
+    const rowDate = new Date(row[column]);
+
+    switch (comparisonType) {
+      case "=":
+        return rowDate.toISOString().split("T")[0] === targetDate.toISOString().split("T")[0];
+      case ">":
+        return rowDate > targetDate;
+      case ">=":
+        return rowDate >= targetDate;
+      case "<":
+        return rowDate < targetDate;
+      case "<=":
+        return rowDate <= targetDate;
+      default:
+        return false;
+    }
+  });
+
+  // Deduplicate rows based on the uniqueKeyColumn
+  const seen = new Set();
+  const uniqueData = [];
+
+  for (const row of filteredData) {
+    const uniqueKeyValue = row[uniqueKeyColumn];
+    if (!seen.has(uniqueKeyValue)) {
+      seen.add(uniqueKeyValue);
+      uniqueData.push(row);
+    }
+  }
+
+  return [headers, ...uniqueData];
+}
+
+/**
+ * Joins two tables (arrays of arrays) based on a common key column.
+ * 
+ * The function performs a left join, where the `mainTable` is the primary table, and the `lookupTable` is used
+ * to look up and append additional columns based on a matching key. If no match is found in the `lookupTable`,
+ * the function appends empty values (null) to the corresponding row in the `mainTable`.
+ * 
+ * @param {Array.<Array.<*>>} mainTable - The primary table to which the lookup table will be joined.
+ *   - Each row in the `mainTable` must have a key column specified by `mainKeyIndex`.
+ * @param {Array.<Array.<*>>|null} lookupTable - The lookup table used to append additional columns to the `mainTable`.
+ *   - If `null` or empty, the function appends empty column(s) to the `mainTable` based on the expected structure.
+ * @param {number} mainKeyIndex - The index of the key column in the `mainTable` used for matching.
+ * @param {number} lookupKeyIndex - The index of the key column in the `lookupTable` used for matching.
+ * @returns {Array.<Array.<*>>} - The joined table, where each row from the `mainTable` is combined with
+ *   the corresponding row(s) from the `lookupTable` (or empty values if no match is found).
+ * @throws {Error} - Throws an error if `mainTable` or `lookupTable` is not an array (unless `lookupTable` is null or empty).
+ * @example
+ * // Example 1: Basic join
+ * const mainTable = [
+ *   [1, "Alice"],
+ *   [2, "Bob"],
+ *   [3, "Charlie"]
+ * ];
+ * const lookupTable = [
+ *   [1, 30, "Engineer"],
+ *   [2, 25, "Designer"]
+ * ];
+ * const joinedTable = joinTables(mainTable, lookupTable, 0, 0);
+ * // Result:
+ * // [
+ * //   [1, "Alice", 30, "Engineer"],
+ * //   [2, "Bob", 25, "Designer"],
+ * //   [3, "Charlie", null, null]
+ * // ]
+ * 
+ * // Example 2: Lookup table is null or empty
+ * const joinedTableWithEmptyLookup = joinTables(mainTable, null, 0, 0);
+ * // Result:
+ * // [
+ * //   [1, "Alice", null],
+ * //   [2, "Bob", null],
+ * //   [3, "Charlie", null]
+ * // ]
+ */
+function joinTables(mainTable, lookupTable, mainKeyIndex, lookupKeyIndex) {
+  if (lookupTable === null || lookupTable.length === 0) {
+    // Determine the number of columns to add based on an expected structure.
+    // Here we assume adding one empty column since nothing is specified, it could be adjusted based on needs.
+    const additionalColumns = lookupTable && lookupTable[0] ? Array(lookupTable[0].length - 1).fill(null) : [null];
+    
+    // Return mainTable with added empty column(s)
+    return mainTable.map(row => row.concat(additionalColumns));
+  }
+
+  if (!Array.isArray(mainTable) || !Array.isArray(lookupTable)) {
+    throw new Error("Both mainTable and lookupTable should be arrays if lookupTable is not null or empty.");
+  }
+
+  var joinedData = [];
+
+  for (var i = 0; i < mainTable.length; i++) {
+    var mainRow = mainTable[i];
+    var key = mainRow[mainKeyIndex];
+
+    // Attempt to find a matching row in lookupTable
+    var matchedRow = lookupTable.find(function(lookupRow) {
+      return lookupRow[lookupKeyIndex] === key;
+    });
+
+    // If a match is found, combine mainRow with matchedRow, otherwise combine mainRow with empty values
+    if (matchedRow) {
+      joinedData.push(mainRow.concat(matchedRow.slice(1)));
+    } else {
+      // Add empty values based on lookup table structure
+      var emptyValues = Array(lookupTable[0].length - 1).fill(null);
+      joinedData.push(mainRow.concat(emptyValues));
+    }
+  }
+
+  return joinedData;
+}
+
+function cleanPackages(data) {
+  var result = [];
+
+  data.forEach(function(row) {
+    var multilineText = row[11]; // The column with the multiline text
+    var lines = multilineText.split('\n'); // Split the multiline text into individual lines
+
+    lines.forEach(function(line, index) {
+      if (line.trim().length > 0) { // Ensure not to process empty lines
+        var newRow = row.slice(); // Create a copy of the original row
+        newRow[11] = line; // Replace the multiline text with the current line
+
+        // Nullify certain columns only for the second SKU
+        if (index === 1) { // Apply for the second SKU
+          newRow[7] = null;
+          newRow[8] = null;
+          newRow[9] = null;
+          newRow[10] = null;
+        }
+
+        result.push(newRow); // Add the new row to the result
+      }
+    });
+  });
+
+  return result;
+}
+
+/**
+ * Removes rows from a 2D array where the specified column index is not null.
+ *
+ * @param {Array<Array<any>>} data - The input 2D array from which rows will be filtered.
+ * @param {number} index - The column index to check for null values.
+ * @returns {Array<Array<any>>} A new 2D array with rows removed where the specified column is not null.
+ */
+function removeNotEmpty(data, index) {
+  // Filter out rows where the value at the specified index is not null
+  var filteredData = data.filter(function(row) {
+    return row[index] === "";
+  });
+
+  return filteredData;
+}
+
+function sortData(data, columnIndex, order = 'asc') {
+  return data.sort((a, b) => {
+    let valA = a[columnIndex];
+    let valB = b[columnIndex];
+
+    // Determine the type of data for sorting
+    if (!isNaN(Date.parse(valA)) && !isNaN(Date.parse(valB))) {
+      // Treat as dates if both are valid dates
+      valA = new Date(valA);
+      valB = new Date(valB);
+    } else if (!isNaN(valA) && !isNaN(valB)) {
+      // Treat as numbers if both are actually numbers
+      valA = parseFloat(valA);
+      valB = parseFloat(valB);
+    } else {
+      // Otherwise, treat as strings
+      valA = valA.toString();
+      valB = valB.toString();
+    }
+
+    // Compare values
+    if (valA < valB) return order === 'asc' ? -1 : 1;
+    if (valA > valB) return order === 'asc' ? 1 : -1;
+    return 0;
+  });
+}
+
+function keepColumns(arr, start, end) {
+  return arr.map(row => row.slice(start, end + 1));
+}
+
+function splitColumnByDelimiter(data, index, delimiter) {
+  return data.map(row => {
+    if (typeof row[index] === 'string') {
+      // Split the string at the given column by the delimiter
+      const splitValues = row[index].split(delimiter);
+
+      // Replace the original column with the split values
+      return [...row.slice(0, index), ...splitValues, ...row.slice(index + 1)];
+    } else {
+      return row; // Return row unchanged if the content isn't a string
+    }
+  });
+}
+
+function multiplyColumnsReturnOnlyProduct(data) {
+  return data.map(row => {
+    // Ensure there are enough columns and the values to be multiplied are numbers
+    if (row.length > 2 && !isNaN(row[0]) && !isNaN(row[2])) {
+      return [row[1], row[0] * row[2]];
+    } else {
+      // In case of invalid data, return 'null' or another placeholder to indicate no product
+      return null;
+    }
+  });
+}
+
+function transformArray(data) {
+  // Transform each row by extracting the identifier and maintaining the numeric value
+  var transformedData = data.map(row => {
+    // Extract the identifier, which is after the last colon and space
+    var fullString = row[0]; 
+    var identifier = fullString.split(': ').pop().trim(); // Trim in case of any trailing spaces
+
+    // Maintain the second value (assumed to be numeric)
+    var numericValue = row[1];
+
+    // Return the transformed row with the identifier and the numeric value
+    return [identifier, numericValue];
+  });
+  // Return the result if you will use this function further
+  return transformedData;
+}
