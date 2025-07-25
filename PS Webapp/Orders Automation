@@ -38,15 +38,15 @@ function getOrders() {
   // Sort Ascending by Created_At
   csvData = lib.sortData(csvData, 1);
 
-  // Fetching the Product Details
-  var prodData = lib.read_data("18q4welpt8apPp-pPH-AbFbDYKP6BIvcAT6VRHdRLVcQ", "shopify_data", "A5:N", true);
-  var sfZone = lib.read_data("1K9HDRSjP9j6QTh-1_kHpYdjPOW9I7HZx3E2QdPzZo3g", "shipping_zones", "A2:B", true);
 
+  // Get the Product Type
+  var prodData = lib.read_data("18q4welpt8apPp-pPH-AbFbDYKP6BIvcAT6VRHdRLVcQ", "shopify_data", "A5:N", true);
+  
   for (var j = 0; j < csvData.length; j++) {
     var skus = csvData[j][4];
 
-    if (csvData[j].length < 20) {
-      while (csvData[j].length < 20) {
+    if (csvData[j].length < 13) {
+      while (csvData[j].length < 13) {
         csvData[j].push(null);
       }
     }
@@ -54,35 +54,53 @@ function getOrders() {
     for (var k = 0; k < prodData.length; k++) {
       if (skus === prodData[k][1]) {
         csvData[j][12] = prodData[k][2];
-        csvData[j][13] = prodData[k][3];
-        csvData[j][14] = prodData[k][4];
+        break;
+      }
+    }
+  }
+
+  // Separate Regular orders
+  var regOrders = lib.filterByKeyword(csvData, ["DSZ", "IDS"], 12);
+  var packageOrders = parsePackages(csvData, prodData);
+
+  var allOrders = regOrders.concat(packageOrders);
+
+  // Sort asc
+  allOrders = lib.sortData(allOrders, 1);
+
+  // Fetching the Product Details
+  var sfZone = lib.read_data("1K9HDRSjP9j6QTh-1_kHpYdjPOW9I7HZx3E2QdPzZo3g", "shipping_zones", "A2:B", true);
+
+  for (var j = 0; j < allOrders.length; j++) {
+    var skus = allOrders[j][4];
+
+    if (allOrders[j].length < 20) {
+      while (allOrders[j].length < 20) {
+        allOrders[j].push(null);
+      }
+    }
+
+    for (var k = 0; k < prodData.length; k++) {
+      if (skus === prodData[k][1]) {
+        allOrders[j][13] = prodData[k][3];
+        allOrders[j][14] = prodData[k][4];
         break;
       }
     }
   }
 
   // Get the Shipping Zone
-  for (var l = 0; l < csvData.length; l++) {
-    var sfCode = parseInt(csvData[l][2]);
+  for (var l = 0; l < allOrders.length; l++) {
+    var sfCode = parseInt(allOrders[l][2]);
 
     for (var m = 0; m < sfZone.length; m++) {
       if (sfCode === parseInt(sfZone[m][0])) {
-        csvData[l][15] = sfZone[m][1];
+        allOrders[l][15] = sfZone[m][1];
         break;
       }
     }
   }
 
-// =================================================================================== Separating the Regular Orders =======================================================================================
-
-  // Separate Regular orders
-  var regOrders = lib.filterByKeyword(csvData, ["DSZ", "IDS"], 12);
-  var packageOrders = parsePackages(csvData, prodData);
-
-  lib.to_sheet("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "regular_orders", regOrders, "A2");
-  lib.to_sheet("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "package_orders", packageOrders, "A2");
-
-/*
   // Get the Supplier Cost
   var searchDate = new Date();
 
@@ -113,10 +131,10 @@ function getOrders() {
     "WA_R": 19
     };
 
-  for (var n = 0; n < regOrders.length; n++) {
-    var nSkus = regOrders[n][4];
-    var zone = regOrders[n][15];
-    var qty = regOrders[n][5];
+  for (var n = 0; n < allOrders.length; n++) {
+    var nSkus = allOrders[n][4];
+    var zone = allOrders[n][15];
+    var qty = allOrders[n][5];
 
     for (var o = 0; o < supplierPrice.length; o++) {
       if (nSkus === supplierPrice[o][0]) {
@@ -128,7 +146,7 @@ function getOrders() {
           sfee = supplierPrice[o][zoneIndexMap[zone]]
         }
 
-        regOrders[n][16] = promo === null ? ((price + sfee) * qty) : ((promo + sfee) * qty);
+        allOrders[n][16] = promo === null ? ((price + sfee) * qty) : ((promo + sfee) * qty);
 
         break;
       }
@@ -136,24 +154,23 @@ function getOrders() {
   }
 
   // Identify if Below Profit
-  for (var p = 0; p < regOrders.length; p++) {
-    var suppCost = regOrders[p][16];
-    var totalPaid = regOrders[p][11];
+  for (var p = 0; p < allOrders.length; p++) {
+    var suppCost = allOrders[p][16];
+    var totalPaid = allOrders[p][11];
 
     var priceCheck = suppCost * 1.30
 
     // Price Check
     if (priceCheck <= totalPaid) {
-      regOrders[p][17] = "OK";
+      allOrders[p][17] = "OK";
     } else {
-      regOrders[p][17] = "Below Profit";
+      allOrders[p][17] = "Below Profit";
     }
 
     // Calculate Profit Margin
-    regOrders[p][18] = ((totalPaid - suppCost) / totalPaid)
+    allOrders[p][18] = ((totalPaid - suppCost) / totalPaid)
   }
 
-  lib.to_sheet("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "regular_orders", regOrders, "A2");
-*/
+lib.to_sheet("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "regular_orders", allOrders, "A2");
 
 }
