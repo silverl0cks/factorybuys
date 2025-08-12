@@ -3,16 +3,28 @@ function getOrders() {
   var lib = script_lib;
 
   // Fetching the Matrixify Order Export
-  var csvUrl = 'https://app.matrixify.app/files/factory-buys/83a1c40f89a175a1933af16f80294f9f/MatrixifyOrdersExport.csv';
+  var csvUrl = 'https://app.matrixify.app/files/factory-buys/83a1c40f89a175a1933af16f80294f9f/LineOrdersExport.csv';
   var response = UrlFetchApp.fetch(csvUrl);
   var csvContent = response.getContentText();
   var csvData = Utilities.parseCsv(csvContent);
 
+  if (csvData.length <= 1) {
+    Logger.log('CSV is empty. Exiting script.');
+    return;
+  }
+
   // Remove Headers from the Parsed Matrixify Data
   csvData = csvData.slice(1);
 
-  // Keep the "Line Items" only
-  csvData = lib.filterByKeyword(csvData, 'Line Item', 3);
+  // Remove Duplicates
+  var toRemove = lib.read_data("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "orders", "A1:A", true);
+  toRemove = toRemove.slice(1);
+  toRemove = new Set(toRemove.map(row => row[0].toString().trim()));
+
+  csvData = csvData.filter(function(row) {
+    var sku = row[0].toString().trim();
+    return !toRemove.has(sku);
+  })
 
   // Convert Shipping fee from Grams to Dollar
   csvData = csvData.map(row => {
@@ -21,9 +33,6 @@ function getOrders() {
     row[9] = newValue;
     return row;
   });
-
-  // Remove other columns
-  csvData = lib.keepColumns(csvData, 0, 10);
 
   // Compute total cost and add as another column
   for (var i = 0; i < csvData.length; i++) {
@@ -35,33 +44,29 @@ function getOrders() {
     csvData[i].push(totalCost);
   };
 
-  // Sort Ascending by Created_At
-  csvData = lib.sortData(csvData, 1);
-
-
   // Get the Product Type
   var prodData = lib.read_data("18q4welpt8apPp-pPH-AbFbDYKP6BIvcAT6VRHdRLVcQ", "shopify_data", "A5:N", true);
   
   for (var j = 0; j < csvData.length; j++) {
     var skus = csvData[j][4];
-
-    if (csvData[j].length < 13) {
-      while (csvData[j].length < 13) {
-        csvData[j].push(null);
-      }
-    }
+    var found = false;
 
     for (var k = 0; k < prodData.length; k++) {
       if (skus === prodData[k][1]) {
-        csvData[j][12] = prodData[k][2];
+        csvData[j].push(prodData[k][2]);
+        found = true;
         break;
       }
+    }
+
+    if (!found) {
+      csvData[j].push("Freight");
     }
   }
 
   // Separate Regular orders
-  var regOrders = lib.filterByKeyword(csvData, ["DSZ", "IDS"], 12);
-  var packageOrders = parsePackages(csvData, prodData);
+  var regOrders = lib.filterByKeyword(csvData, ["DSZ", "IDS", "Freight"], 12);
+  var packageOrders = parsePackagestest(csvData, prodData);
 
   var allOrders = regOrders.concat(packageOrders);
 
@@ -168,9 +173,12 @@ function getOrders() {
     }
 
     // Calculate Profit Margin
-    allOrders[p][18] = ((totalPaid - suppCost) / totalPaid)
+    allOrders[p][18] = totalPaid - suppCost;
+    allOrders[p][19] = ((totalPaid - suppCost) / totalPaid);
   }
 
-lib.to_sheet("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "regular_orders", allOrders, "A2");
+var sheet = SpreadsheetApp.openById("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I").getSheetByName("orders").getLastRow();
+var lastRow = sheet + 1;
 
+lib.to_sheet("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "orders", allOrders, "A" + lastRow);
 }
