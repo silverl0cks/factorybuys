@@ -16,6 +16,14 @@ function getOrders() {
   // Remove Headers from the Parsed Matrixify Data
   csvData = csvData.slice(1);
 
+  // Convert DateString to Date format
+  var csvData = csvData.map((row, index) => {
+    const oldDateString = row[1];
+    const newDateString = oldDateString.split(' ')[0] + ' ' + oldDateString.split(' ')[1];;
+    row[1] = newDateString;
+    return row;
+  });  
+
   // Remove Duplicates
   var toRemove = lib.read_data("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "orders", "A1:A", true);
   toRemove = toRemove.slice(1);
