@@ -1,0 +1,86 @@
+function parsePackages(arr, prodData) {
+  var lib = script_lib;
+  // Separate Package Orders
+  var packageOrders = lib.filterByKeyword(arr, ["FB Package","FB Suites"], 12);
+
+  // Get the individual Skus
+  var packageInc = lib.read_data("1rX6xZeIT-EXWzteHL3M4B5--xxkvHpor9DE6y6hAMEY", "packages-suites", "A1:L", true);
+  var result = [];
+
+  for (var l = 0; l < packageOrders.length; l++) {
+    var originalOrder = packageOrders[l].slice(0, 4);
+    var skuToLook = packageOrders[l][4];
+    var origQty = packageOrders[l][5];
+    var discount = Math.abs(packageOrders[l][7]);
+    var total = packageOrders[l][6];
+
+    var discPercentage = discount / total;
+
+    // Find matching inclusions
+    for (var m = 0; m < packageInc.length; m++) {
+      if (skuToLook === packageInc[m][0]) {
+        for (var n = 1; n < packageInc[m].length; n += 2) {
+          var inclusionSku = packageInc[m][n];
+          var quantity = packageInc[m][n + 1];
+          var newQty = quantity * origQty;
+          
+          // Check if inclusion SKU and quantity are present
+          if (inclusionSku && newQty) {
+            var newOrder = originalOrder.slice(); // Clone original first 5 elements
+
+            newOrder.push(inclusionSku, newQty, "", discPercentage.toFixed(2), "", "", skuToLook); // Add the inclusion and its quantity
+            result.push(newOrder); // Store into the result array
+          }
+        }
+        break; // Once matched and processed, break
+      }
+    }
+  }
+
+  for (var q = 0; q < result.length; q++) {
+    var packageSku = result[q][10];
+
+    for (var r = 0; r < packageInc.length; r++) {
+      if (packageSku === packageInc[r][0]) {
+        result[q].push(packageInc[r][11]);
+      }
+    }
+  }
+
+  // Get the Individual Prices
+  for (var o = 0; o < result.length; o++) {
+    var individualSku = result[o][4];
+    var qty = parseFloat(result[o][5]);
+    var discountPercent = parseFloat(result[o][7]);
+    var packageDiscount = result[o][11];
+
+    for (var p = 0; p < prodData.length; p++) {
+
+      // Calculating individual skus from package with no package discount
+      if (packageDiscount === 'no') {
+        var linePrice = prodData[p][6]; // list price no package discount
+      } else {
+        var linePrice = prodData[p][6] * 0.95;
+      }
+      
+      var discCalc = linePrice * discountPercent
+      var discAlloc = (discCalc * qty) * -1;
+      var lineTotal = linePrice * qty;
+      var convertedShipping = (prodData[p][8] / 5000) * 9.95;
+      var shippingFee = convertedShipping * qty;
+   
+      if (individualSku === prodData[p][1]) {
+        result[o][12] = prodData[o][2]; // Supplier
+        result[o][6] = linePrice.toFixed(2);
+        result[o][7] = discAlloc.toFixed(2);
+        result[o][8] = lineTotal.toFixed(2);
+        result[o][9] = shippingFee;
+        result[o][11] = (lineTotal + shippingFee + discAlloc).toFixed(2);
+        break;
+      }
+    }
+  }
+
+  lib.to_sheet("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "Sheet21", result, "A3");
+  return result;
+}
