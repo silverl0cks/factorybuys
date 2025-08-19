@@ -2,16 +2,25 @@ function getOrders() {
   // Import the library
   var lib = script_lib;
 
+  Logger.log("Running...");
+  // Getting the environment variables
+  const scriptProperties = PropertiesService.getScriptProperties();
+  const matrixifyLink = scriptProperties.getProperty('matrixify_download');
+  const ordersSheet = scriptProperties.getProperty('ordersSheet');
+  const dszData = scriptProperties.getProperty('dszData');
+  const productData = scriptProperties.getProperty('productData');
+
   // Fetching the Matrixify Order Export
-  var csvUrl = 'https://app.matrixify.app/files/factory-buys/83a1c40f89a175a1933af16f80294f9f/LineOrdersExport.csv';
+  var csvUrl = matrixifyLink;
   var response = UrlFetchApp.fetch(csvUrl);
   var csvContent = response.getContentText();
   var csvData = Utilities.parseCsv(csvContent);
-
+  
   if (csvData.length <= 1) {
     Logger.log('CSV is empty. Exiting script.');
     return;
   }
+  Logger.log("Data Loaded");
 
   // Remove Headers from the Parsed Matrixify Data
   csvData = csvData.slice(1);
@@ -24,11 +33,12 @@ function getOrders() {
     return row;
   });  
 
+  Logger.log('Removing Duplicates');
   // Remove Duplicates
-  var toRemove = lib.read_data("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "orders", "A1:A", true);
+  var toRemove = lib.read_data(ordersSheet, "orders", "A1:A", true);
   toRemove = toRemove.slice(1);
   toRemove = new Set(toRemove.map(row => row[0].toString().trim()));
-
+  
   csvData = csvData.filter(function(row) {
     var sku = row[0].toString().trim();
     return !toRemove.has(sku);
@@ -45,15 +55,19 @@ function getOrders() {
   // Compute total cost and add as another column
   for (var i = 0; i < csvData.length; i++) {
     var cost = parseFloat(csvData[i][8]);
-    var sf = parseFloat(csvData[i][9]);
+    var individualSf = parseFloat(csvData[i][9]);
     var discount = parseFloat(csvData[i][7]);
-
+    var qty = csvData[i][5];
+  
+    var sf = individualSf * qty
     var totalCost = cost + sf + discount;
+    
+    csvData[i][9] = sf;
     csvData[i].push(totalCost);
   };
 
   // Get the Product Type
-  var prodData = lib.read_data("18q4welpt8apPp-pPH-AbFbDYKP6BIvcAT6VRHdRLVcQ", "shopify_data", "A5:N", true);
+  var prodData = lib.read_data(productData, "shopify_data", "A5:N", true);
   
   for (var j = 0; j < csvData.length; j++) {
     var skus = csvData[j][4];
@@ -74,7 +88,8 @@ function getOrders() {
 
   // Separate Regular orders
   var regOrders = lib.filterByKeyword(csvData, ["DSZ", "IDS", "Freight"], 12);
-  var packageOrders = parsePackagestest(csvData, prodData);
+  Logger.log('Parsing Packages...');
+  var packageOrders = parsePackages(csvData, prodData);
 
   var allOrders = regOrders.concat(packageOrders);
 
@@ -82,7 +97,7 @@ function getOrders() {
   allOrders = lib.sortData(allOrders, 1);
 
   // Fetching the Product Details
-  var sfZone = lib.read_data("1K9HDRSjP9j6QTh-1_kHpYdjPOW9I7HZx3E2QdPzZo3g", "shipping_zones", "A2:B", true);
+  var sfZone = lib.read_data(dszData, "shipping_zones", "A2:B", true);
 
   for (var j = 0; j < allOrders.length; j++) {
     var skus = allOrders[j][4];
@@ -123,6 +138,7 @@ function getOrders() {
   dszCost = dszCost.slice(1);
   idsCost = idsCost.slice(1);
 
+  Logger.log('Calculating Shipping Fee...');
   var supplierPrice = dszCost.concat(idsCost);
 
   const zoneIndexMap = {
@@ -166,6 +182,7 @@ function getOrders() {
     }
   }
 
+  Logger.log('Price Checking...');
   // Identify if Below Profit
   for (var p = 0; p < allOrders.length; p++) {
     var suppCost = allOrders[p][16];
@@ -185,8 +202,9 @@ function getOrders() {
     allOrders[p][19] = ((totalPaid - suppCost) / totalPaid);
   }
 
-var sheet = SpreadsheetApp.openById("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I").getSheetByName("orders").getLastRow();
+var sheet = SpreadsheetApp.openById(ordersSheet).getSheetByName("orders").getLastRow();
 var lastRow = sheet + 1;
 
-lib.to_sheet("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "orders", allOrders, "A" + lastRow);
+Logger.log('Completed');
+lib.to_sheet(ordersSheet, "orders", allOrders, "A" + lastRow);
 }
