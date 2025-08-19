@@ -81,6 +81,5 @@ function parsePackages(arr, prodData) {
     }
   }
 
-  lib.to_sheet("164HBLwV1saQP9Pja3q0F0AP1_Gbt9A4Nw5CXJllp-7I", "Sheet21", result, "A3");
   return result;
 }
